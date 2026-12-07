@@ -1,6 +1,6 @@
-const CACHE_NAME = "afrin-ai-static-v4";
+const CACHE_NAME = "afrin-ai-cache-v5";
 
-const CORE = [
+const APP_FILES = [
 "./",
 "./index.html",
 "./style.css",
@@ -9,44 +9,54 @@ const CORE = [
 "./assets/icon.svg"
 ];
 
+/* INSTALL */
 self.addEventListener("install", event => {
 event.waitUntil(
 caches.open(CACHE_NAME)
-.then(cache => cache.addAll(CORE))
+.then(cache => cache.addAll(APP_FILES))
 .then(() => self.skipWaiting())
 );
 });
 
+/* ACTIVATE */
 self.addEventListener("activate", event => {
 event.waitUntil(
 caches.keys()
-.then(keys =>
+.then(names =>
 Promise.all(
-keys
-.filter(key => key !== CACHE_NAME)
-.map(key => caches.delete(key))
+names
+.filter(name =>
+name.startsWith("afrin-ai-cache-") &&
+name !== CACHE_NAME
+)
+.map(name => caches.delete(name))
 )
 )
 .then(() => self.clients.claim())
 );
 });
 
+/* FETCH */
 self.addEventListener("fetch", event => {
 const request = event.request;
+const url = new URL(request.url);
+
+/*
+Do not intercept external requests.
+Gemini API requests must reach Google's servers.
+*/
 
 if (
 request.method !== "GET" ||
-new URL(request.url).origin !== self.location.origin
+url.origin !== self.location.origin
 ) {
 return;
 }
 
 event.respondWith(
-caches.match(request).then(cached => {
-if (cached) return cached;
-
-return fetch(request)
+fetch(request)
 .then(response => {
+
 if (response.ok) {
 const copy = response.clone();
 
@@ -56,7 +66,21 @@ caches.open(CACHE_NAME)
 
 return response;
 })
-.catch(() => caches.match("./index.html"));
+
+.catch(() =>
+caches.match(request)
+.then(cached => {
+
+if (cached) {
+return cached;
+}
+
+if (request.mode === "navigate") {
+return caches.match("./index.html");
+}
+
+return Response.error();
 })
+)
 );
 });

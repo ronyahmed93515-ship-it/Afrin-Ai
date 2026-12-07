@@ -1,55 +1,56 @@
-/* Afrin AI — static PWA with direct Gemini API connection. */
+"use strict";
+
+/* ===================================
+AFRIN AI - GEMINI API APPLICATION
+=================================== */
 
 const $` = id => document.getElementById(id);
 
-const STORAGE_KEY = "afrin-ai-conversations-v1";
-const API_KEY_STORAGE = "afrin-ai-gemini-key-v1";
-const MODEL_STORAGE = "afrin-ai-gemini-model-v1";
+const STORAGE = {
+key: "afrin_ai_gemini_api_key_v2",
+model: "afrin_ai_gemini_model_v2",
+chats: "afrin_ai_chat_history_v2"
+};
+
 const DEFAULT_MODEL = "gemini-2.5-flash";
 
-let chats = loadChats();
-let activeId = chats[0]?.id || null;
+const API_BASE =
+"https://generativelanguage.googleapis.com/v1beta/models";
+
+let chats = readJSON(STORAGE.chats, []);
+let activeChatId = chats[0]?.id || null;
+
+let isSending = false;
 let recognition = null;
-let deferredInstallPrompt = null;
-let sending = false;
-let geminiVerified = false;
+let installPrompt = null;
+let connectionVerified = false;
+let settingsOpen = true;
 
-function loadChats() {
+/* ===================================
+STORAGE
+=================================== */
+
+function readJSON(key, fallback) {
 try {
-return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+const value = JSON.parse(localStorage.getItem(key) || "null");
+return value ?? fallback;
 } catch {
-return [];
+return fallback;
 }
 }
 
-function saveChats() {
+function saveJSON(key, value) {
 try {
-localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
+localStorage.setItem(key, JSON.stringify(value));
+return true;
 } catch {
-showNotice("Storage is full. Export or remove old conversations.");
+return false;
 }
-}
-
-function makeId() {
-return crypto.randomUUID?.() ||
-``${Date.now()}-${Math.random().toString(16).slice(2)};
-}
-
-function activeChat() {
-return chats.find(c => c.id === activeId);
-}
-
-function scrollDown() {
-$("chatArea").scrollTop = $("chatArea").scrollHeight;
-}
-
-function showNotice(text) {
-addMessage("system", text);
 }
 
 function getApiKey() {
 try {
-return localStorage.getItem(API_KEY_STORAGE) || "";
+return localStorage.getItem(STORAGE.key) || "";
 } catch {
 return "";
 }
@@ -57,565 +58,906 @@ return "";
 
 function getModel() {
 return (
-`$("modelInput")?.value ||
-localStorage.getItem(MODEL_STORAGE) ||
+`$("modelInput").value.trim() ||
 DEFAULT_MODEL
-).trim() || DEFAULT_MODEL;
+);
 }
 
-function updateConnectionStatus() {
+/* ===================================
+SETTINGS STATUS
+=================================== */
+
+function setStatus(message, type = "") {
+const el = $`("settingsMessage");
+
+el.textContent = message;
+el.className = settings-message${type}`.trim();
+}
+
+function updateConnectionLabel() {
 const hasKey = !!getApiKey();
 
-{getModel()}`
-: hasKey
-? "Key saved · not tested"
-: "Not connected · add API key";
+if (connectionVerified) {
+{getModel()}`;
+
+$`("connectionStatus").className =
+"settings-status success";
+
+} else if (hasKey) {
+`$("connectionStatus").textContent =
+"Key saved · not tested";
+
+$`("connectionStatus").className =
+"settings-status";
+
+} else {
+`$("connectionStatus").textContent =
+"API key not saved";
+
+$`("connectionStatus").className =
+"settings-status";
 }
+}
+
+function validModel(model) {
+return /^[a-zA-Z0-9._-]+`$/.test(model);
+}
+
+/* ===================================
+SAVE API SETTINGS
+=================================== */
 
 function saveApiSettings() {
-const key = ("modelInput").value.trim() || DEFAULT_MODEL;
-
-try {
-if (key) {
-localStorage.setItem(API_KEY_STORAGE, key);
-} else {
-localStorage.removeItem(API_KEY_STORAGE);
-}
-
-localStorage.setItem(MODEL_STORAGE, model);
-$`("apiKeyInput").value = key;
-
-geminiVerified = false;
-
-`$("apiSettingsStatus").textContent = key
-? "Settings saved on this device."
-: "Model saved. Add a key to enable Gemini.";
-
-updateConnectionStatus();
-} catch {
-$`("apiSettingsStatus").textContent =
-"Could not save settings. Check browser storage.";
-}
-}
-
-function renderHistory() {
-`$("history").innerHTML = "";
-
-chats.forEach(chat => {
-const b = document.createElement("button");
-
-b.className = "history-item" +
-(chat.id === activeId ? " active" : "");
-
-b.textContent = chat.title || "New conversation";
-b.title = b.textContent;
-
-b.onclick = () => {
-activeId = chat.id;
-renderAll();
-closeMenu();
-};
-
-$`("history").appendChild(b);
-});
-}
-
-function addMessage(role, text) {
-const row = document.createElement("div");
-row.className = message${role}`;
-
-const avatar = document.createElement("div");
-avatar.className = "avatar";
-
-avatar.textContent =
-role === "user" ? "You" :
-role === "assistant" ? "A" : "!";
-
-const bubble = document.createElement("div");
-bubble.className = "bubble";
-bubble.textContent = text;
-
-row.append(avatar, bubble);
-$`("messages").appendChild(row);
-
-scrollDown();
-return bubble;
-}
-
-function renderAll() {
-`$("messages").innerHTML = "";
-
-const chat = activeChat();
-const has = !!chat?.messages?.length;
-
-$`("welcome").style.display = has ? "none" : "block";
-
-(chat?.messages || []).forEach(m => {
-addMessage(m.role, m.text);
-});
-
-renderHistory();
-}
-
-function newChat() {
-const chat = {
-id: makeId(),
-title: "New conversation",
-messages: [],
-updated: Date.now()
-};
-
-chats.unshift(chat);
-activeId = chat.id;
-
-saveChats();
-renderAll();
-closeMenu();
-
-`$("messageInput").focus();
-}
-
-function persistMessage(role, text) {
-let chat = activeChat();
-
-if (!chat) {
-newChat();
-chat = activeChat();
-}
-
-chat.messages.push({
-role,
-text,
-at: Date.now()
-});
-
-chat.updated = Date.now();
-
-if (role === "user" && chat.title === "New conversation") {
-chat.title = text.slice(0, 34) +
-(text.length > 34 ? "…" : "");
-}
-
-chats.sort((a, b) => b.updated - a.updated);
-
-saveChats();
-renderHistory();
-}
-
-/* Convert saved conversation into Gemini's expected format. */
-function buildGeminiContents(chat) {
-return (chat?.messages || [])
-.filter(m =>
-(m.role === "user" || m.role === "assistant") &&
-typeof m.text === "string" &&
-m.text.trim()
-)
-.map(m => ({
-role: m.role === "assistant" ? "model" : "user",
-parts: [{ text: m.text }]
-}));
-}
-
-/* Send chat history to the Gemini API. */
-async function requestGemini(chat) {
-const apiKey = getApiKey();
+const key = $`("apiKeyInput").value.trim();
 const model = getModel();
 
-if (!apiKey) {
-throw new Error(
-"No Gemini API key is saved. Open AI connection, enter your key, and press Save settings."
+if (!key) {
+setStatus(
+"Please paste your Gemini API key first.",
+"error"
+);
+
+`$("apiKeyInput").focus();
+return false;
+}
+
+if (!validModel(model)) {
+setStatus(
+"Invalid model name. Please check the model ID.",
+"error"
+);
+
+$`("modelInput").focus();
+return false;
+}
+
+try {
+localStorage.setItem(STORAGE.key, key);
+localStorage.setItem(STORAGE.model, model);
+
+connectionVerified = false;
+
+updateConnectionLabel();
+
+setStatus(
+"API settings saved successfully. Now press Test Connection.",
+"success"
+);
+
+return true;
+
+} catch (error) {
+setStatus(
+"Could not save settings. Browser storage may be unavailable.",
+"error"
+);
+
+return false;
+}
+}
+
+/* ===================================
+REMOVE API KEY
+=================================== */
+
+function removeApiKey() {
+try {
+localStorage.removeItem(STORAGE.key);
+
+`$("apiKeyInput").value = "";
+
+connectionVerified = false;
+
+updateConnectionLabel();
+
+setStatus(
+"API key removed from this browser.",
+"success"
+);
+
+} catch {
+setStatus(
+"Could not remove API key.",
+"error"
+);
+}
+}
+
+/* ===================================
+GEMINI API REQUEST
+=================================== */
+
+function getApiEndpoint(model) {
+return (
+${API_BASE}/${encodeURIComponent(model)}:generateContent
 );
 }
 
-if (!/^[a-zA-Z0-9._-]+$`/.test(model)) {
+async function callGemini(contents, options = {}) {
+const key = getApiKey();
+const model = getModel();
+
+if (!key) {
 throw new Error(
-"Invalid model name. Use a model ID such as gemini-2.5-flash."
+"No API key saved. Enter your Gemini API key in settings."
 );
 }
 
-const endpoint =
-https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+if (!validModel(model)) {
+throw new Error(
+"Invalid Gemini model name."
+);
+}
 
-const response = await fetch(endpoint, {
+const controller = new AbortController();
+
+const timeout = setTimeout(
+() => controller.abort(),
+60000
+);
+
+try {
+const response = await fetch(
+getApiEndpoint(model),
+{
 method: "POST",
+
 headers: {
 "Content-Type": "application/json",
-"x-goog-api-key": apiKey
+"x-goog-api-key": key
 },
+
 body: JSON.stringify({
-contents: buildGeminiContents(chat),
+contents: contents,
+
 generationConfig: {
-temperature: 0.7
+temperature: options.temperature ?? 0.7,
+maxOutputTokens: options.maxOutputTokens ?? 2048
 }
-})
-});
+}),
+
+signal: controller.signal
+}
+);
 
 const data = await response.json().catch(() => ({}));
 
 if (!response.ok) {
-const apiMessage =
+const detail =
 data?.error?.message ||
-Gemini request failed (HTTP ${response.status}).`;
+HTTP ${response.status}`;
 
 if (response.status === 400) {
-throw new Error(Gemini rejected the request:${apiMessage}`);
+throw new Error(Request error:${detail}`);
 }
 
-if (response.status === 401 || response.status === 403) {
-throw new Error(API key rejected or access denied: ${apiMessage}`);
+if (
+response.status === 401 ||
+response.status === 403
+) {
+throw new Error(
+API key rejected or permission denied: ${detail}`
+);
 }
 
 if (response.status === 404) {
 throw new Error(
-Model not found. Check the model ID (${model}) and try an available Gemini model.`
+Model not found (${model}). Check the model name: ${detail}
 );
 }
 
 if (response.status === 429) {
-throw new Error(Gemini rate limit or quota reached: ${apiMessage}`);
-}
-
-throw new Error(apiMessage);
-}
-
-const parts = data?.candidates?.[0]?.content?.parts || [];
-const reply = parts.map(part => part.text || "").join("").trim();
-
-if (!reply) {
 throw new Error(
-"Gemini returned no text. The response may have been blocked by a safety filter."
+Gemini quota or rate limit reached:${detail}`
 );
 }
 
-return reply;
-}
-
-/* Test the key by sending a small request to Gemini. */
-async function testGeminiConnection() {
-saveApiSettings();
-
-const apiKey = getApiKey();
-const model = getModel();
-
-if (!apiKey) {
-geminiVerified = false;
-updateConnectionStatus();
-
-`$("apiSettingsStatus").textContent =
-"Enter an API key before testing.";
-
-return;
-}
-
-if (!/^[a-zA-Z0-9._-]+latex
-/.test(model)) { 
-
-("apiSettingsStatus").textContent = "Invalid model ID.";
-return;
-}
-
-const button = $`("testApiConnection");
-
-button.disabled = true;
-button.textContent = "Testing…";
-
-`$("apiSettingsStatus").textContent =
-"Contacting Google Gemini…";
-
-geminiVerified = false;
-updateConnectionStatus();
-
-try {
-const url =
-https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-
-const response = await fetch(url, {
-method: "POST",
-headers: {
-"Content-Type": "application/json",
-"x-goog-api-key": apiKey
-},
-body: JSON.stringify({
-contents: [{
-role: "user",
-parts: [{
-text: "Reply with exactly: Afrin AI connected."
-}]
-}],
-generationConfig: {
-temperature: 0
-}
-})
-});
-
-const data = await response.json().catch(() => ({}));
-
-if (!response.ok) {
 throw new Error(
-data?.error?.message || HTTP${response.status}`
+Gemini API error: ${detail}`
 );
 }
 
-const reply = (
-data?.candidates?.[0]?.content?.parts || []
-).map(p => p.text || "").join("").trim();
+const candidate =
+data?.candidates?.[0];
 
-if (!reply) {
+const answer = (
+candidate?.content?.parts || []
+)
+.map(part =>
+typeof part.text === "string"
+? part.text
+: ""
+)
+.join("")
+.trim();
+
+if (!answer) {
+const reason =
+candidate?.finishReason ||
+data?.promptFeedback?.blockReason;
+
 throw new Error(
-"Gemini responded but returned no text. Check model availability or safety settings."
+reason
+? Gemini returned no text. Reason:${reason}`
+: "Gemini returned an empty response."
 );
 }
 
-geminiVerified = true;
-updateConnectionStatus();
-
-{model}.`;
+return answer;
 
 } catch (error) {
-geminiVerified = false;
-updateConnectionStatus();
+if (error.name === "AbortError") {
+throw new Error(
+"Request timed out. Please check your internet."
+);
+}
 
-{error.message}`;
+if (error instanceof TypeError) {
+throw new Error(
+"Could not reach Gemini. Check your internet connection and browser network settings."
+);
+}
+
+throw error;
+
+} finally {
+clearTimeout(timeout);
+}
+}
+
+/* ===================================
+TEST GEMINI CONNECTION
+=================================== */
+
+async function testConnection() {
+// Save current settings before testing.
+if (!saveApiSettings()) {
+return;
+}
+
+const button = $`("testConnectionBtn");
+
+button.disabled = true;
+button.textContent = "Testing...";
+
+connectionVerified = false;
+updateConnectionLabel();
+
+setStatus(
+"Connecting to Google Gemini...",
+""
+);
+
+try {
+const result = await callGemini(
+[
+{
+role: "user",
+parts: [
+{
+text:
+"Reply with exactly: Afrin AI connection successful."
+}
+ ]
+}
+],
+{
+temperature: 0,
+maxOutputTokens: 50
+}
+);
+
+connectionVerified = true;
+
+updateConnectionLabel();
+
+setStatus(
+Connection successful! Gemini replied:${result}`,
+"success"
+);
+
+} catch (error) {
+connectionVerified = false;
+
+updateConnectionLabel();
+
+setStatus(
+Connection failed: ${error.message}`,
+"error"
+);
 
 } finally {
 button.disabled = false;
-button.textContent = "Test Gemini connection";
+button.textContent = "Test Connection";
 }
 }
 
-/* Send a user message and display the actual Gemini response. */
-async function send(text) {
-text = text.trim();
+/* ===================================
+CHAT STORAGE
+=================================== */
 
-if (!text || sending) return;
+function makeId() {
+return (
+crypto.randomUUID?.() ||
+``${Date.now()}-${Math.random().toString(16).slice(2)}
+);
+}
 
-if (!activeChat()) newChat();
+function currentChat() {
+return chats.find(
+chat => chat.id === activeChatId
+) || null;
+}
 
-("messageInput").value = "";
-$`("messageInput").style.height = "auto";
+function persistChats() {
+if (!saveJSON(STORAGE.chats, chats)) {
+setStatus(
+"Chat history could not be saved.",
+"error"
+);
+}
+}
 
-addMessage("user", text);
-persistMessage("user", text);
+function startNewChat() {
+const chat = {
+id: makeId(),
+title: "New chat",
+messages: [],
+updatedAt: Date.now()
+};
 
-const chat = activeChat();
-const bubble = addMessage("assistant", "Thinking…");
+chats.unshift(chat);
 
-sending = true;
-$("sendButton").disabled = true; $("sendButton").textContent = "…";
+activeChatId = chat.id;
+
+persistChats();
+renderApp();
+closeMobileMenu();
+
+`$("messageInput").focus();
+}
+
+function addToChat(role, text) {
+let chat = currentChat();
+
+if (!chat) {
+startNewChat();
+chat = currentChat();
+}
+
+chat.messages.push({
+role: role,
+text: text,
+time: Date.now()
+});
+
+chat.updatedAt = Date.now();
+
+if (
+role === "user" &&
+chat.title === "New chat"
+) {
+chat.title =
+text.slice(0, 38) +
+(text.length > 38 ? "…" : "");
+}
+
+chats.sort(
+(a, b) => b.updatedAt - a.updatedAt
+);
+
+persistChats();
+renderHistory();
+}
+
+/* ===================================
+DISPLAY MESSAGES
+=================================== */
+
+function appendMessage(role, text) {
+const row = document.createElement("article");
+
+row.className = message ${role}`;
+
+const avatar = document.createElement("div");
+
+avatar.className = "message-avatar";
+
+avatar.textContent =
+role === "user"
+? "You"
+: role === "assistant"
+? "A"
+: "!";
+
+const content = document.createElement("div");
+
+content.className = "message-content";
+content.textContent = text;
+
+row.append(avatar, content);
+
+`$("messages").appendChild(row);
+
+scrollChatToBottom();
+
+return content;
+}
+
+function renderHistory() {
+const list = $`("chatHistory");
+
+list.replaceChildren();
+
+chats.forEach(chat => {
+const button = document.createElement("button");
+
+button.type = "button";
+
+button.className =
+history-item${chat.id === activeChatId ? " active" : ""}`;
+
+button.textContent =
+chat.title || "New chat";
+
+button.addEventListener("click", () => {
+activeChatId = chat.id;
+
+renderApp();
+closeMobileMenu();
+});
+
+list.appendChild(button);
+});
+}
+
+function renderApp() {
+const chat = currentChat();
+
+$`("messages").replaceChildren();
+
+`$("welcome").hidden =
+!!(chat && chat.messages.length);
+
+if (chat) {
+chat.messages.forEach(message => {
+appendMessage(
+message.role,
+message.text
+);
+});
+}
+
+renderHistory();
+}
+
+function scrollChatToBottom() {
+("chatScroll").scrollHeight;
+}
+
+/* ===================================
+SEND MESSAGE TO GEMINI
+=================================== */
+
+async function sendMessage(rawText) {
+const text = rawText.trim();
+
+if (!text || isSending) {
+return;
+}
+
+if (!getApiKey()) {
+setStatus(
+"Please enter and save your Gemini API key before chatting.",
+"error"
+);
+
+("settingsBody").hidden = false;
+
+return;
+}
+
+if (!currentChat()) {
+startNewChat();
+}
+
+$`("welcome").hidden = true;
+
+`$("messageInput").value = "";
+resizeComposer();
+
+appendMessage("user", text);
+addToChat("user", text);
+
+const chat = currentChat();
+
+const responseBubble =
+appendMessage("assistant", "Thinking...");
+
+isSending = true;
+
+("sendBtn").textContent = "...";
 
 try {
-const reply = await requestGemini(chat);
+const contents = chat.messages
+.filter(message =>
+message.role === "user" ||
+message.role === "assistant"
+)
+.map(message => ({
+role:
+message.role === "assistant"
+? "model"
+: "user",
 
-bubble.textContent = reply;
-persistMessage("assistant", reply);
+parts: [
+{
+text: message.text
+}
+ ]
+}));
+
+const answer = await callGemini(contents);
+
+responseBubble.textContent = answer;
+
+addToChat("assistant", answer);
 
 } catch (error) {
-bubble.textContent =
-Sorry, I couldn't get a response.\n\n${error.message}\n\nCheck your API key, model name, internet connection, and Google AI Studio quota.`;
+responseBubble.textContent =
+Unable to get an AI response.\n\n${error.message}`;
 
 } finally {
-sending = false;
-("sendButton").textContent = "↑";
-scrollDown();
+isSending = false;
+
+$("sendBtn").disabled = false; $("sendBtn").textContent = "↑";
+
+scrollChatToBottom();
 }
 }
 
-/* Chat input controls. */
-latex
-("composer").addEventListener("submit", e =&gt; { e.preventDefault(); send(
+/* ===================================
+INPUT RESIZE
+=================================== */
 
-("messageInput").value);
-});
+function resizeComposer() {
+const input = `$("messageInput");
 
-$`("messageInput").addEventListener("input", e => {
-e.target.style.height = "auto";
-e.target.style.height =
-Math.min(e.target.scrollHeight, 150) + "px";
-});
+input.style.height = "auto";
 
-$("messageInput").addEventListener("keydown", e =&gt; { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit();
-}
-});
-
-`$("newChat").onclick = newChat;
-
-latex
-("menuButton").onclick = () =&gt; { 
-
-("sidebar").classList.add("open");
-$`("scrim").classList.add("show");
-};
-
-`$("scrim").onclick = closeMenu;
-
-function closeMenu() {
-("scrim").classList.remove("show");
+input.style.height =
+${Math.min(input.scrollHeight, 150)}px`;
 }
 
-document.querySelectorAll(".prompt-card").forEach(b => {
-b.addEventListener("click", () => send(b.dataset.prompt));
-});
+/* ===================================
+SETTINGS PANEL
+=================================== */
 
-/* API key settings. */
-$`("apiKeyInput").addEventListener("input", () => {
-geminiVerified = false;
-updateConnectionStatus();
-});
+function toggleSettings() {
+settingsOpen = !settingsOpen;
 
-$("saveApiSettings").onclick = saveApiSettings; $("testApiConnection").onclick = testGeminiConnection;
+`$("settingsBody").hidden = !settingsOpen;
 
-$("clearApiKey").onclick = () =&gt; { geminiVerified = false; $("apiKeyInput").value = "";
-
-try {
-localStorage.removeItem(API_KEY_STORAGE);
-localStorage.setItem(MODEL_STORAGE, getModel());
-} catch {}
-
-updateConnectionStatus();
-
-`$("apiSettingsStatus").textContent =
-"API key removed from this browser.";
-};
-
-latex
-("toggleKey").onclick = () =&gt; { const field = 
-
-("apiKeyInput");
-const reveal = field.type === "password";
-
-field.type = reveal ? "text" : "password";
-$`("toggleKey").textContent = reveal ? "Hide" : "Show";
-
-`$("toggleKey").setAttribute(
-"aria-label",
-reveal ? "Hide API key" : "Show API key"
+$`("settingsToggle").setAttribute(
+"aria-expanded",
+String(settingsOpen)
 );
-};
+}
 
-$`("modelInput").addEventListener("change", () => {
-try {
-localStorage.setItem(MODEL_STORAGE, getModel());
-} catch {}
+/* ===================================
+MOBILE MENU
+=================================== */
 
-geminiVerified = false;
-updateConnectionStatus();
-});
+function closeMobileMenu() {
+`$("sidebar").classList.remove("open");
 
-/* Restore saved settings. */
-try {
-$("apiKeyInput").value = getApiKey(); $("modelInput").value =
-localStorage.getItem(MODEL_STORAGE) || DEFAULT_MODEL;
-} catch {}
+$`("mobileScrim").classList.remove("visible");
+}
 
-updateConnectionStatus();
+function openMobileMenu() {
+`$("sidebar").classList.add("open");
 
-/* Voice input, where supported by the browser. */
-function setupSpeechRecognition() {
+$`("mobileScrim").classList.add("visible");
+}
+
+/* ===================================
+VOICE INPUT
+=================================== */
+
+function setupVoiceInput() {
 const SpeechRecognition =
-window.SpeechRecognition || window.webkitSpeechRecognition;
+window.SpeechRecognition ||
+window.webkitSpeechRecognition;
 
 if (!SpeechRecognition) {
 `$("voiceStatus").textContent =
-"Voice input isn't supported in this browser.";
+"Voice input is not supported in this browser.";
+
+$`("voiceBtn").disabled = true;
+
 return;
 }
 
 recognition = new SpeechRecognition();
-recognition.lang = navigator.language || "en-US";
+
+recognition.lang =
+navigator.language || "en-US";
+
 recognition.interimResults = true;
 recognition.continuous = false;
 
 recognition.onstart = () => {
-("voiceStatus").textContent = "Listening… speak now";
+`$("voiceBtn").classList.add("recording");
+
+$`("voiceStatus").textContent =
+"Listening...";
 };
 
-recognition.onresult = e => {
-let finalText = "";
+recognition.onresult = event => {
+let transcript = "";
 
-for (let i = e.resultIndex; i < e.results.length; i++) {
-finalText += e.results[i][0].transcript;
+for (
+let i = event.resultIndex;
+i < event.results.length;
+i++
+) {
+transcript +=
+event.results[i][0].transcript;
 }
 
-("messageInput").dispatchEvent(new Event("input"));
+`$("messageInput").value = transcript;
+
+resizeComposer();
 };
 
-recognition.onerror = e => {
-$`("voiceStatus").textContent =
-e.error === "not-allowed"
-? "Microphone permission was denied."
-: "Voice input error: " + e.error;
+recognition.onerror = event => {
+{event.error}`;
 };
 
 recognition.onend = () => {
-$("voiceButton").classList.remove("listening"); $("voiceStatus").textContent =
+$`("voiceBtn").classList.remove("recording");
+
+`$("voiceStatus").textContent =
 "Enter to send · Shift + Enter for a new line";
 };
 }
 
-setupSpeechRecognition();
+/* ===================================
+TEXT TO SPEECH
+=================================== */
 
-`$("voiceButton").onclick = () => {
-if (!recognition) {
-showNotice(
-"Voice input is not supported in this browser. Try Chrome on Android."
-);
+function speak(text) {
+if (!("speechSynthesis" in window)) {
 return;
 }
+
+window.speechSynthesis.cancel();
+
+const utterance =
+new SpeechSynthesisUtterance(text);
+
+utterance.lang =
+navigator.language || "en-US";
+
+window.speechSynthesis.speak(utterance);
+}
+
+/* ===================================
+EVENT LISTENERS
+=================================== */
+
+$`("settingsToggle").addEventListener(
+"click",
+toggleSettings
+);
+
+`$("saveSettingsBtn").addEventListener(
+"click",
+saveApiSettings
+);
+
+$`("testConnectionBtn").addEventListener(
+"click",
+testConnection
+);
+
+`$("removeKeyBtn").addEventListener(
+"click",
+removeApiKey
+);
+
+latex
+("showKeyBtn").addEventListener("click", () =&gt; { const input = 
+
+("apiKeyInput");
+
+const showing =
+input.type === "password";
+
+input.type =
+showing ? "text" : "password";
+
+$`("showKeyBtn").textContent =
+showing ? "Hide" : "Show";
+});
+
+`$("apiKeyInput").addEventListener("input", () => {
+connectionVerified = false;
+updateConnectionLabel();
+});
+
+$`("modelInput").addEventListener("input", () => {
+connectionVerified = false;
+updateConnectionLabel();
+});
+
+`$("chatForm").addEventListener("submit", event => {
+event.preventDefault();
+
+sendMessage(
+$`("messageInput").value
+);
+});
+
+`$("messageInput").addEventListener(
+"input",
+resizeComposer
+);
+
+$`("messageInput").addEventListener(
+"keydown",
+event => {
+if (
+event.key === "Enter" &&
+!event.shiftKey
+) {
+event.preventDefault();
+
+`$("chatForm").requestSubmit();
+}
+}
+);
+
+$`("newChatBtn").addEventListener(
+"click",
+startNewChat
+);
+
+`$("menuBtn").addEventListener(
+"click",
+openMobileMenu
+);
+
+$`("mobileScrim").addEventListener(
+"click",
+closeMobileMenu
+);
+
+document.querySelectorAll(".suggestion")
+.forEach(button => {
+button.addEventListener("click", () => {
+sendMessage(
+button.dataset.prompt || ""
+);
+});
+});
+
+`$("voiceBtn").addEventListener("click", () => {
+if (!recognition) return;
 
 try {
 recognition.start();
 } catch {
 recognition.stop();
 }
-};
-
-/* Double-click an assistant response to read it aloud. */
-function speak(text) {
-if (!("speechSynthesis" in window)) {
-showNotice("Speech synthesis is not supported in this browser.");
-return;
-}
-
-speechSynthesis.cancel();
-
-const utterance = new SpeechSynthesisUtterance(text);
-utterance.lang = navigator.language || "en-US";
-
-speechSynthesis.speak(utterance);
-}
-
-$`("messages").addEventListener("click", e => {
-const row = e.target.closest(".message.assistant");
-
-if (!row) return;
-
-if (e.detail === 2) {
-speak(row.querySelector(".bubble").textContent);
-}
 });
 
-/* PWA installation. */
-`$("installButton").onclick = async () => {
-if (deferredInstallPrompt) {
-deferredInstallPrompt.prompt();
-await deferredInstallPrompt.userChoice;
+$`("messages").addEventListener(
+"dblclick",
+event => {
+const message = event.target.closest(
+".message.assistant .message-content"
+);
 
-deferredInstallPrompt = null;
-$`("installButton").hidden = true;
+if (message) {
+speak(message.textContent);
 }
-};
+}
+);
 
-window.addEventListener("beforeinstallprompt", e => {
-e.preventDefault();
-deferredInstallPrompt = e;
-`$("installButton").hidden = false;
-});
+/* ===================================
+PWA INSTALLATION
+=================================== */
 
-/* Register service worker. */
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+window.addEventListener(
+"beforeinstallprompt",
+event => {
+event.preventDefault();
+
+installPrompt = event;
+
+`$("installBtn").hidden = false;
+}
+);
+
+$`("installBtn").addEventListener(
+"click",
+async () => {
+if (!installPrompt) return;
+
+installPrompt.prompt();
+
+await installPrompt.userChoice;
+
+installPrompt = null;
+
+`$("installBtn").hidden = true;
+}
+);
+
+/* ===================================
+RESTORE SETTINGS
+=================================== */
+
+try {
+$`("apiKeyInput").value = getApiKey();
+
+`$("modelInput").value =
+localStorage.getItem(STORAGE.model) ||
+DEFAULT_MODEL;
+
+} catch {
+setStatus(
+"Browser storage is unavailable.",
+"error"
+);
+}
+
+updateConnectionLabel();
+
+setupVoiceInput();
+
+renderApp();
+
+/* ===================================
+SERVICE WORKER
+=================================== */
+
+if (
+"serviceWorker" in navigator &&
+(
+location.protocol === "https:" ||
+location.hostname === "localhost"
+)
+) {
 window.addEventListener("load", () => {
-navigator.serviceWorker.register("./sw.js").catch(() => {});
+navigator.serviceWorker
+.register("./sw.js")
+.catch(error => {
+console.warn(
+"Service worker registration failed:",
+error
+);
+});
 });
 }
-
-renderAll();
