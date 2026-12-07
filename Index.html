@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<meta name="description" content="Afrin AI — a lightweight, installable chat assistant.">
+<title>Afrin AI</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="layout">
+<aside class="sidebar" id="sidebar">
+<div class="brand"><div class="brand-icon">A</div><span>Afrin AI</span></div>
+<button class="new-chat" id="newChat">＋ <span>New conversation</span></button>
+<div class="history-heading">YOUR CHATS</div>
+<div class="history" id="history"></div>
+<div class="sidebar-bottom"><span class="online-dot"></span> Works offline for saved chats</div>
+</aside>
+
+<main class="main">
+<header class="topbar">
+<button class="icon-button menu-button" id="menuButton" aria-label="Open menu">☰</button>
+<div class="top-brand">Afrin AI <span class="local-tag">GEMINI API</span></div>
+<button class="icon-button" id="installButton" hidden aria-label="Install app" title="Install Afrin AI">⇩</button>
+</header>
+
+<section class="chat-area" id="chatArea">
+<details class="api-settings" id="apiSettings">
+<summary><span>⚙ AI connection</span><span class="connection-state" id="connectionState">Not connected · add API key</span></summary>
+<div class="api-settings-body">
+<label for="apiKeyInput">Gemini API key</label>
+<div class="key-row">
+<input id="apiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Gemini API key">
+<button type="button" id="toggleKey" class="small-button" aria-label="Show API key">Show</button>
+</div>
+<label for="modelInput">Gemini model</label>
+<input id="modelInput" class="model-input" type="text" value="gemini-2.5-flash" spellcheck="false" autocomplete="off">
+<div class="settings-actions">
+<button type="button" id="saveApiSettings" class="small-button primary-small">Save settings</button>
+<button type="button" id="testApiConnection" class="small-button">Test Gemini connection</button>
+<button type="button" id="clearApiKey" class="small-button">Remove key</button>
+<span id="apiSettingsStatus" role="status" aria-live="polite"></span>
+</div>
+<p class="security-note">Your key is saved only in this browser. This is a static client-side app: the key is visible to anyone using this browser and is sent directly to Google when you chat. Use a restricted key and set usage limits. Never use this on a public/shared device.</p>
+<p class="api-help">Get a key from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. A Gemini API key and internet connection are required for AI replies.</p>
+</div>
+</details>
+
+<div class="welcome" id="welcome">
+<div class="welcome-logo">A</div>
+<h1>What can I help with?</h1>
+<p>Your simple, lightweight AI-style assistant.</p>
+<div class="prompt-grid">
+<button class="prompt-card" data-prompt="Help me make a simple daily plan."><strong>☀ Plan my day</strong><span>Create a practical daily routine</span></button>
+<button class="prompt-card" data-prompt="Explain a difficult topic in simple language."><strong>✦ Explain something</strong><span>Make a topic easier to understand</span></button>
+<button class="prompt-card" data-prompt="Help me write a polite message."><strong>✎ Write a message</strong><span>Draft or improve some writing</span></button>
+<button class="prompt-card" data-prompt="Give me some creative ideas for a small project."><strong>✧ Brainstorm ideas</strong><span>Explore a few possibilities</span></button>
+</div>
+<div class="demo-note"><strong>Gemini mode:</strong> save your API key, then select “Test Gemini connection”. AI replies require a working key and internet connection. API usage may be subject to Google limits or charges.</div>
+</div>
+
+<div class="messages" id="messages" aria-live="polite"></div>
+</section>
+
+<footer class="composer-area">
+<form class="composer" id="composer">
+<textarea id="messageInput" rows="1" maxlength="6000" placeholder="Message Afrin AI…" aria-label="Message Afrin AI"></textarea>
+<button type="button" class="tool-button" id="voiceButton" aria-label="Voice input" title="Voice input">🎙</button>
+<button type="submit" class="send-button" id="sendButton" aria-label="Send message">↑</button>
+</form>
+<div class="composer-meta"><span id="voiceStatus">Enter to send · Shift + Enter for a new line</span><span>Speech features depend on your browser</span></div>
+</footer>
+</main>
+</div>
+<div class="scrim" id="scrim"></div>
+<script src="./app.js" defer></script>
+</body>
+</html>
